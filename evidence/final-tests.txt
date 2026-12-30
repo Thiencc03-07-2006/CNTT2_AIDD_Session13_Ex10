@@ -1,0 +1,52 @@
+
+> test
+> node --test
+
+▶ Booking API
+  ✔ creates a single booking and reflects it in bookings and room availability (66.6734ms)
+  ✔ rejects invalid booking payloads with 400 (35.4105ms)
+  ✔ rejects overlapping bookings in the same room but allows adjacent slots and other rooms (76.3691ms)
+  ✔ handles weekly recurring bookings, validation, and partial conflicts (54.9821ms)
+  ✔ cancels a booking by status and frees the slot for re-booking (49.7245ms)
+  ✔ cancels following occurrences in a weekly series (36.5442ms)
+  ✔ returns 404 when cancelling a non-existent booking (4.2846ms)
+  ✔ (1) allows cancelling a booking that starts in the future (52.4348ms)
+  ✔ (2) rejects cancelling a booking that has already started or passed with 409 and Vietnamese message, keeping status booked (58.1816ms)
+  ✔ (3) cancelling following occurrences only cancels unstarted occurrences (64.1448ms)
+  ✔ returns 404 when rescheduling a non-existent booking (4.5501ms)
+  ✔ rejects invalid time ranges when rescheduling with 400 (48.3803ms)
+  ✔ rejects rescheduling a cancelled booking with 409 and keeps original times (68.1131ms)
+  ✔ rejects rescheduling a past or ongoing booking with 409 and keeps original times (50.1305ms)
+✔ Booking API (1050.3578ms)
+▶ date helpers
+  ✔ formatDateVN converts YYYY-MM-DD to DD/MM/YYYY (0.9414ms)
+  ✔ formatDateVN handles empty or non-ISO values gracefully (0.1321ms)
+  ✔ addDaysISO adds days across month and year boundaries (1.5602ms)
+  ✔ generateWeeklyDates returns weekly ISO dates for the given week count (0.8029ms)
+  ✔ isBookingNotStarted checks future date and same-day start time (0.2022ms)
+  ✔ isValidTimeRange validates HH:MM format and endTime > startTime (0.383ms)
+  ✔ reads the current time as Vietnam time on any machine (1.7795ms)
+✔ date helpers (7.4129ms)
+▶ GET /api/rooms minCapacity filter
+  ✔ returns all rooms when minCapacity is omitted or empty (22.6513ms)
+  ✔ filters rooms by capacity >= minCapacity including exact boundary matches (29.4504ms)
+  ✔ returns empty array with 200 when no room has enough capacity (8.2231ms)
+  ✔ rejects 0, negative, decimal, non-numeric, and unsafe integer inputs with 400 (33.5091ms)
+  ✔ combines date and minCapacity while preserving bookedSlots (8.7609ms)
+✔ GET /api/rooms minCapacity filter (481.4845ms)
+▶ Booking API safety
+  ✔ answers 400 and stays alive on broken JSON (41.3555ms)
+  ✔ rejects a title made of spaces only (11.5977ms)
+  ✔ rejects a date that does not exist (11.7599ms)
+  ✔ rejects a room that does not exist (9.0579ms)
+  ✔ moves a booking to a free time (67.472ms)
+  ✔ refuses to move a booking onto another one (41.3505ms)
+✔ Booking API safety (567.4067ms)
+ℹ tests 32
+ℹ suites 4
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1334.6416

@@ -1,0 +1,307 @@
+diff --git a/server/index.js b/server/index.js
+index 21453c7..16befda 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -73,14 +73,37 @@ const serveFrontend = (request, response, pathname) => {
+   return response.end('Not found');
+ };
+ 
++const parseMinCapacity = (rawValue) => {
++  if (rawValue === null || rawValue.trim() === '') {
++    return {ok: true, value: null};
++  }
++  const trimmed = rawValue.trim();
++  if (!/^\d+$/.test(trimmed)) {
++    return {ok: false};
++  }
++  const parsed = Number(trimmed);
++  if (!Number.isSafeInteger(parsed) || parsed < 1) {
++    return {ok: false};
++  }
++  return {ok: true, value: parsed};
++};
++
+ createServer(async (request, response) => {
+   const url = new URL(request.url, 'http://localhost');
+   if (request.method === 'GET' && url.pathname === '/api/health') {
+     return send(response, 200, {ok: true});
+   }
+   if (request.method === 'GET' && url.pathname === '/api/rooms') {
++    const minCapacity = parseMinCapacity(url.searchParams.get('minCapacity'));
++    if (!minCapacity.ok) {
++      return send(response, 400, {error: 'Số người dự họp phải là số nguyên dương'});
++    }
++
+     const date = url.searchParams.get('date');
+-    const rooms = db.prepare('SELECT * FROM rooms ORDER BY id').all();
++    const rooms =
++      minCapacity.value === null
++        ? db.prepare('SELECT * FROM rooms ORDER BY id').all()
++        : db.prepare('SELECT * FROM rooms WHERE capacity >= ? ORDER BY id').all(minCapacity.value);
+     if (!date) return send(response, 200, rooms);
+ 
+     const slotStmt = db.prepare(
+diff --git a/src/RoomsView.jsx b/src/RoomsView.jsx
+index dc2d6cc..8fbfe43 100644
+--- a/src/RoomsView.jsx
++++ b/src/RoomsView.jsx
+@@ -1,27 +1,61 @@
+ import {useEffect, useState} from 'react';
+ import DateField from './DateField.jsx';
+ 
++function validateParticipantsInput(rawValue) {
++  const trimmed = rawValue.trim();
++  if (trimmed === '') {
++    return {valid: true, value: ''};
++  }
++  if (!/^\d+$/.test(trimmed)) {
++    return {valid: false, error: 'Số người dự họp phải là số nguyên dương'};
++  }
++  const parsed = Number(trimmed);
++  if (!Number.isSafeInteger(parsed) || parsed < 1) {
++    return {valid: false, error: 'Số người dự họp phải là số nguyên dương'};
++  }
++  return {valid: true, value: trimmed};
++}
++
+ export default function RoomsView({onBookRoom}) {
+   const [date, setDate] = useState('2027-03-15');
++  const [participants, setParticipants] = useState('');
+   const [rooms, setRooms] = useState([]);
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState('');
+ 
+   useEffect(() => {
++    const validation = validateParticipantsInput(participants);
++    if (!validation.valid) {
++      setError(validation.error);
++      setLoading(false);
++      return undefined;
++    }
++
++    const controller = new AbortController();
+     let cancelled = false;
+     setLoading(true);
+     setError('');
+ 
+-    fetch(`/api/rooms?date=${encodeURIComponent(date)}`)
+-      .then((response) => {
+-        if (!response.ok) throw new Error('Không tải được danh sách phòng');
++    const params = new URLSearchParams({date});
++    if (validation.value !== '') {
++      params.set('minCapacity', validation.value);
++    }
++
++    fetch(`/api/rooms?${params.toString()}`, {signal: controller.signal})
++      .then(async (response) => {
++        if (!response.ok) {
++          const body = await response.json().catch(() => null);
++          throw new Error(body?.error || 'Không tải được danh sách phòng');
++        }
+         return response.json();
+       })
+       .then((data) => {
+-        if (!cancelled) setRooms(data);
++        if (!cancelled) setRooms(Array.isArray(data) ? data : []);
+       })
+       .catch((err) => {
+-        if (!cancelled) setError(err.message);
++        if (!cancelled && err.name !== 'AbortError') {
++          setError(err.message);
++        }
+       })
+       .finally(() => {
+         if (!cancelled) setLoading(false);
+@@ -29,8 +63,9 @@ export default function RoomsView({onBookRoom}) {
+ 
+     return () => {
+       cancelled = true;
++      controller.abort();
+     };
+-  }, [date]);
++  }, [date, participants]);
+ 
+   return (
+     <section className="page-section">
+@@ -44,13 +79,32 @@ export default function RoomsView({onBookRoom}) {
+           className="date-pill"
+           ariaLabel="Lọc theo ngày"
+         />
++        <label className="filter-field" htmlFor="participant-filter">
++          <span>Số người dự họp:</span>
++          <input
++            id="participant-filter"
++            type="text"
++            inputMode="numeric"
++            className="filter-input"
++            value={participants}
++            onChange={(event) => setParticipants(event.target.value)}
++            placeholder="Tất cả"
++            aria-label="Lọc theo số người dự họp"
++          />
++        </label>
+       </div>
+ 
+-      {error && <p className="feedback error">{error}</p>}
++      {error && (
++        <p className="feedback error" role="alert">
++          {error}
++        </p>
++      )}
+ 
+       {loading ? (
+         <p className="muted-text">Đang tải danh sách phòng...</p>
+-      ) : (
++      ) : !error && rooms.length === 0 ? (
++        <p className="muted-text">Không có phòng phù hợp với số người đã nhập.</p>
++      ) : !error ? (
+         <div className="card-grid">
+           {rooms.map((room) => {
+             const slots = room.bookedSlots || [];
+@@ -82,7 +136,7 @@ export default function RoomsView({onBookRoom}) {
+             );
+           })}
+         </div>
+-      )}
++      ) : null}
+     </section>
+   );
+ }
+diff --git a/src/styles.css b/src/styles.css
+index 57706bf..47ff610 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -90,9 +90,39 @@ body {
+ }
+ 
+ .filter-bar {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 12px;
+   margin-bottom: 20px;
+ }
+ 
++.filter-field {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  background-color: var(--surface);
++  border: 1px solid #d1d5db;
++  border-radius: 8px;
++  padding: 7px 14px;
++  font-size: 0.9rem;
++  color: var(--text);
++}
++
++.filter-field:focus-within {
++  border-color: var(--primary);
++}
++
++.filter-input {
++  width: 84px;
++  border: none;
++  outline: none;
++  font-size: 0.9rem;
++  font-family: inherit;
++  color: var(--text);
++  background: transparent;
++}
++
+ .date-field {
+   position: relative;
+   display: inline-flex;
+diff --git a/tests/rooms-filter.api.test.js b/tests/rooms-filter.api.test.js
+new file mode 100644
+index 0000000..249de56
+--- /dev/null
++++ b/tests/rooms-filter.api.test.js
+@@ -0,0 +1,88 @@
++import {after, before, describe, it} from 'node:test';
++import assert from 'node:assert/strict';
++import {startServer} from './server-helper.js';
++
++describe('GET /api/rooms minCapacity filter', () => {
++  let server;
++
++  before(async () => {
++    server = await startServer();
++  });
++
++  after(async () => {
++    await server.stop();
++  });
++
++  it('returns all rooms when minCapacity is omitted or empty', async () => {
++    const omitted = await server.api('/api/rooms');
++    assert.equal(omitted.status, 200);
++    assert.equal(omitted.body.length, 3);
++
++    const empty = await server.api('/api/rooms?minCapacity=');
++    assert.equal(empty.status, 200);
++    assert.equal(empty.body.length, 3);
++
++    const spaces = await server.api('/api/rooms?minCapacity=%20%20');
++    assert.equal(spaces.status, 200);
++    assert.equal(spaces.body.length, 3);
++  });
++
++  it('filters rooms by capacity >= minCapacity including exact boundary matches', async () => {
++    const at6 = await server.api('/api/rooms?minCapacity=6');
++    assert.equal(at6.status, 200);
++    assert.deepEqual(
++      at6.body.map((r) => r.name),
++      ['Phòng Sen', 'Phòng Trúc', 'Phòng Mai'],
++    );
++
++    const at8 = await server.api('/api/rooms?minCapacity=8');
++    assert.equal(at8.status, 200);
++    assert.deepEqual(
++      at8.body.map((r) => r.name),
++      ['Phòng Trúc', 'Phòng Mai'],
++    );
++
++    const at10 = await server.api('/api/rooms?minCapacity=10');
++    assert.equal(at10.status, 200);
++    assert.deepEqual(
++      at10.body.map((r) => r.name),
++      ['Phòng Trúc', 'Phòng Mai'],
++    );
++
++    const at20 = await server.api('/api/rooms?minCapacity=20');
++    assert.equal(at20.status, 200);
++    assert.deepEqual(
++      at20.body.map((r) => r.name),
++      ['Phòng Mai'],
++    );
++  });
++
++  it('returns empty array with 200 when no room has enough capacity', async () => {
++    const res = await server.api('/api/rooms?minCapacity=25');
++    assert.equal(res.status, 200);
++    assert.deepEqual(res.body, []);
++  });
++
++  it('rejects 0, negative, decimal, non-numeric, and unsafe integer inputs with 400', async () => {
++    const invalidInputs = ['0', '-1', '2.5', 'abc', '1e2', '0x10', '+5', '99999999999999999999'];
++    for (const value of invalidInputs) {
++      const res = await server.api(`/api/rooms?minCapacity=${encodeURIComponent(value)}`);
++      assert.equal(res.status, 400, `Expected 400 for minCapacity=${value}`);
++      assert.equal(typeof res.body.error, 'string');
++      assert.ok(res.body.error.length > 0);
++    }
++  });
++
++  it('combines date and minCapacity while preserving bookedSlots', async () => {
++    const res = await server.api('/api/rooms?date=2027-03-15&minCapacity=8');
++    assert.equal(res.status, 200);
++    assert.equal(res.body.length, 2);
++
++    const truc = res.body.find((r) => r.name === 'Phòng Trúc');
++    const mai = res.body.find((r) => r.name === 'Phòng Mai');
++    assert.ok(truc);
++    assert.ok(mai);
++    assert.deepEqual(truc.bookedSlots, [{startTime: '13:30', endTime: '14:30'}]);
++    assert.deepEqual(mai.bookedSlots, []);
++  });
++});

@@ -1,0 +1,15 @@
+=== git log --oneline (before Submit homework commit) ===
+defc275 feat: filter meeting rooms by participant count
+2d43b15 chore: initialize unmodified booking starter project
+
+=== git status --short (before staging Submit homework) ===
+?? ai-log.md
+?? answers.md
+?? evidence/
+?? review-report.md
+
+=== git diff --check ===
+(exit code: 0)
+
+=== git fsck --full ===
+(exit code: 0)

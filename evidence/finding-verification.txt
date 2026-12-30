@@ -1,0 +1,83 @@
+INDEPENDENT VERIFICATION REPORT — EX10
+======================================
+Baseline SHA : 2d43b15cdd94a576ca16a5fdb7a1fa43b6bf83df
+Feature SHA  : defc275ae2e16465a7fe10f2efebfc176e4c7366
+Branch       : main
+Verified at  : 2026-12-30T10:19+07:00
+
+1. EXPERIMENT INTEGRITY
+-----------------------
+- Git root: D:/Doanh nghiep/AI_Driven_Software_Development/S13/CNTT2_AIDD_Session13_Ex10
+- Branch: main
+- HEAD before verification: defc275ae2e16465a7fe10f2efebfc176e4c7366
+- Baseline is ancestor of feature commit: YES (exit code 0)
+- Commits between baseline and feature: 1 (defc275ae2e16465a7fe10f2efebfc176e4c7366)
+- Commits after feature commit before verification: 0
+- Changed files in feature commit:
+  * server/index.js
+  * src/RoomsView.jsx
+  * src/styles.css
+  * tests/rooms-filter.api.test.js
+- Review A & Review B baseline SHA match: YES (2d43b15cdd94a576ca16a5fdb7a1fa43b6bf83df)
+- Review A & Review B reviewed SHA match: YES (defc275ae2e16465a7fe10f2efebfc176e4c7366)
+- Review A & Review B model & reasoning effort match: YES (Gemini Hydrogen, Medium)
+- Independence & identical-prompt verification level:
+  * Reported by user and consistent with Phase 3 handoff note + verbatim Review A/B outputs + verbatim review-prompt.md.
+  * Independent verification did NOT inspect internal chat histories of Session A / Session B; therefore, conversation isolation and prompt identity are recorded as user-reported & artifact-consistent, not independently proven from conversation logs.
+- Read-only compliance:
+  * Both Review A and Review B reported clean working tree and unchanged HEAD after review.
+  * Current git state confirms HEAD remained defc275ae2e16465a7fe10f2efebfc176e4c7366 with clean working tree prior to Phase 5-12 documentation work.
+  * Caveat: A clean working tree alone is not absolute proof that no file was temporarily modified and reverted during a session.
+
+2. INDEPENDENT FINDING VERIFICATION
+-----------------------------------
+
+[F-01] Duplicated validation logic between backend and frontend
+- Locations:
+  * Backend: server/index.js:76-89 (parseMinCapacity) and server/index.js:97-100 (400 response)
+  * Frontend: src/RoomsView.jsx:4-17 (validateParticipantsInput)
+- Checks:
+  1) Is the validation logic actually duplicated?
+     YES. Both functions apply the exact same steps: trim string, allow empty/whitespace-only, test /^\d+$/, convert with Number(trimmed), check !Number.isSafeInteger(parsed) || parsed < 1, and share the exact Vietnamese error message 'Số người dự họp phải là số nguyên dương'.
+  2) Do frontend and backend share the same input rules?
+     YES.
+  3) Is there any case causing inconsistent validation results?
+     NO. Checked edge cases:
+     - Omitted/empty/whitespace: backend handles null || rawValue.trim() === '' (for missing URL param); frontend state is always a string ('' or user text).
+     - Leading zeros (e.g. '08'): frontend accepts '08' and sends minCapacity=08; backend parses Number('08') === 8 and filters capacity >= 8.
+     - Unsafe integers (e.g. '9007199254740992', '99999999999999999999'): both reject via !Number.isSafeInteger(parsed).
+     - Invalid formats ('0', '-1', '2.5', 'abc', '1e2', '0x10', '+5'): both reject via /^\d+$/ or parsed < 1.
+  4) Does feature-request.md require a shared helper?
+     NO.
+  5) Is extracting a shared helper a bug fix or maintainability improvement?
+     Maintainability improvement (similar to src/date.js pattern).
+- Final Classification: NON-BUG SUGGESTION
+
+[F-02] Automated UI/component test gap
+- Locations:
+  * package.json:12-22
+  * tests/ (booking.api.test.js, date.test.js, rooms-filter.api.test.js, safety.api.test.js, server-helper.js)
+  * src/RoomsView.jsx:19-142
+- Checks:
+  1) Test runner & dependencies in package.json:
+     Uses native `node --test`. Dependencies: react, react-dom; devDependencies: vite, @vitejs/plugin-react. No jsdom, happy-dom, @testing-library/react, vitest, or playwright.
+  2) Actual automated coverage:
+     32 automated tests total (7 pure helper tests in date.test.js + 25 HTTP API tests across 3 files). 0 automated React component/DOM tests.
+  3) Does feature-request.md require adding a React testing framework?
+     NO.
+  4) Distinction from "no UI verification at all":
+     Phase 3 implementation report documents 13 browser scenarios (UI-01..UI-13) executed on isolated server http://localhost:5191, corroborated by 3 genuine screenshots inspected during independent verification:
+     - evidence/screenshots/ui-02-filter-8.png (shows capacity filter = 8, Rooms Phòng Trúc & Phòng Mai)
+     - evidence/screenshots/ui-06-error-negative.png (shows input = -1, error alert 'Số người dự họp phải là số nguyên dương', no blank screen)
+     - evidence/screenshots/ui-13-mobile.png (shows mobile layout with stacked cards, no horizontal overflow)
+     Note: Those browser checks belong to Phase 3 implementation, NOT Review A or Review B.
+- Final Classification: CONFIRMED TEST GAP — NON-BLOCKING
+
+3. INDEPENDENT CODE & SPEC CHECK (NO NEW BUGS FOUND)
+--------------------------------------------------
+- Checked server/index.js:76-114, src/RoomsView.jsx:1-142, src/styles.css:92-123, tests/rooms-filter.api.test.js:1-88 against feature-request.md and AGENTS.md.
+- Parameterized SQL query `WHERE capacity >= ?` prevents SQL injection.
+- Invalid UI input shows `p.feedback.error[role="alert"]` while keeping `.filter-bar` visible (no white screen).
+- Race condition prevented via `AbortController` + `cancelled` flag in `useEffect`.
+- Confirmed functional bugs: 0.
+- Independent verification new bugs found: 0.
