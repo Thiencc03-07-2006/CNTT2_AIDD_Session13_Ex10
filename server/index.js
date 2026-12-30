@@ -73,14 +73,37 @@ const serveFrontend = (request, response, pathname) => {
   return response.end('Not found');
 };
 
+const parseMinCapacity = (rawValue) => {
+  if (rawValue === null || rawValue.trim() === '') {
+    return {ok: true, value: null};
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {ok: false};
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return {ok: false};
+  }
+  return {ok: true, value: parsed};
+};
+
 createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   if (request.method === 'GET' && url.pathname === '/api/health') {
     return send(response, 200, {ok: true});
   }
   if (request.method === 'GET' && url.pathname === '/api/rooms') {
+    const minCapacity = parseMinCapacity(url.searchParams.get('minCapacity'));
+    if (!minCapacity.ok) {
+      return send(response, 400, {error: 'Số người dự họp phải là số nguyên dương'});
+    }
+
     const date = url.searchParams.get('date');
-    const rooms = db.prepare('SELECT * FROM rooms ORDER BY id').all();
+    const rooms =
+      minCapacity.value === null
+        ? db.prepare('SELECT * FROM rooms ORDER BY id').all()
+        : db.prepare('SELECT * FROM rooms WHERE capacity >= ? ORDER BY id').all(minCapacity.value);
     if (!date) return send(response, 200, rooms);
 
     const slotStmt = db.prepare(
